@@ -18,9 +18,9 @@ MODEL = os.environ.get('KOKORO_DIR', os.path.join(HERE, 'model'))
 VOICE = 'bf_emma:0.5,af_heart:0.5'
 SIG_TAG = 'gg-reel1'   # the shop's worker uses the same tag when it checks a video matches the day's post
 PREVIEW = '--force' in sys.argv
-UA = {'User-Agent': 'GadgetsGaloreReels/1.0 (+https://gadgets-galore.co.uk)'}
+UA = {'User-Agent': 'Mozilla/5.0 (compatible; GadgetsGaloreReels/1.0; +https://gadgets-galore.co.uk)', 'Accept': 'image/jpeg,image/*,application/json;q=0.9,*/*;q=0.5'}
 
-def get(url, tries=4):
+def get(url, tries=6):
     import time, urllib.error
     for n in range(tries):
         try:
@@ -113,7 +113,12 @@ def build(date, force=False):
 if __name__ == '__main__':
     today = datetime.datetime.now(ZoneInfo('Europe/London')).date()
     dates = [a for a in sys.argv[1:] if a[:2] == '20'] or [str(today), str(today + datetime.timedelta(days=1))]
-    for d in dates: build(d, force='--force' in sys.argv)
+    failed = []
+    for d in dates:
+        try: build(d, force='--force' in sys.argv)
+        except Exception as e:   # one bad day never stops the others; that day simply posts the picture
+            print(d, 'FAILED', type(e).__name__, e); failed.append(d)
+    if failed and len(failed) == len(dates): sys.exit(1)
     keep = {str(today + datetime.timedelta(days=x)) for x in range(-3, 8)}
     for f in os.listdir(SITE):
         if f[:10] not in keep: os.remove(os.path.join(SITE, f))
