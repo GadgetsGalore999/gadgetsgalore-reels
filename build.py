@@ -20,8 +20,16 @@ SIG_TAG = 'gg-reel1'   # the shop's worker uses the same tag when it checks a vi
 PREVIEW = '--force' in sys.argv
 UA = {'User-Agent': 'GadgetsGaloreReels/1.0 (+https://gadgets-galore.co.uk)'}
 
-def get(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r: return r.read()
+def get(url, tries=4):
+    import time, urllib.error
+    for n in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r: return r.read()
+        except urllib.error.HTTPError as e:
+            print('  fetch', e.code, url.split('?')[0], '| server', e.headers.get('server'), '| cf-mitigated', e.headers.get('cf-mitigated'),
+                  '| retry-after', e.headers.get('retry-after'), '|', e.read(300)[:300])
+            if e.code not in (429, 500, 502, 503, 504) or n == tries - 1: raise
+            time.sleep(int(e.headers.get('retry-after') or 0) or 15 * (n + 1))
 
 def clean(t): return re.sub(r'\s+', ' ', re.sub(r'[^\x20-\x7E£€’‘“”–—]', '', t)).strip()
 
