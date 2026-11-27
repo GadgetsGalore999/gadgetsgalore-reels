@@ -327,5 +327,5 @@ for i in range(N):
 
 subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(FPS), '-i', f'{frames}/f%04d.png',
                 '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-                '-preset', 'medium', '-crf', '21', '-maxrate', '4000k', '-bufsize', '8000k', '-g', '60', '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart', out], check=True)
+                '-preset', 'medium', '-crf', '23', '-maxrate', '2800k', '-bufsize', '5600k', '-g', '60', '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart', out], check=True)
 print('ok', theme, '|', title, '|', price)

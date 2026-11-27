@@ -67,12 +67,12 @@ jobs:
       - name: Build videos
         run: python build.py ${{ github.event.inputs.dates }} ${{ github.event.inputs.preview == 'true' && '--force' || '' }}
 
-      - name: Preview download (nothing is published)
+      - name: Preview (saved to the 'preview' branch for checking, not published to Pages or social media)
         if: github.event.inputs.preview == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: preview-reels
-          path: site/reels
+        run: |
+          cd site/reels && git init -q -b preview && git add -A
+          git -c user.name=reels-bot -c user.email=reels-bot@users.noreply.github.com commit -qm "preview $(date -u +%F)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview
 
       - name: Index page
         if: github.event.inputs.preview != 'true'
