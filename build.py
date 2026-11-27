@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Nightly: build the daily Gadgets Galore Reel for today and tomorrow (UK time)
+from gadgets-galore.co.uk/shop/daily-post.json.
+
+Every word on screen and in the voiceover comes from that post's own data (product name and price)
+plus the shop's name, strapline and web address. Only in-stock products get a video; repair-guide
+and reading-guide days are skipped, so those days post the normal picture.
+Output: site/reels/<date>.mp4 and site/reels/<date>.json
+"""
+import json, os, re, subprocess, sys, hashlib, urllib.request, datetime, tempfile
+from zoneinfo import ZoneInfo
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SITE = os.path.join(HERE, 'site', 'reels'); os.makedirs(SITE, exist_ok=True)
+BASE = os.environ.get('PAGES_URL', 'https://gadgetsgalore999.github.io/gadgetsgalore-reels')
+FEED = os.environ.get('FEED_URL', 'https://gadgets-galore.co.uk/shop/daily-post.json')
+MODEL = os.environ.get('KOKORO_DIR', os.path.join(HERE, 'model'))
+VOICE = 'bf_emma:0.5,af_heart:0.5'
+SIG_TAG = 'gg-reel1'   # the shop's worker uses the same tag when it checks a video matches the day's post
+PREVIEW = '--force' in sys.argv
+UA = {'User-Agent': 'GadgetsGaloreReels/1.0 (+https://gadgets-galore.co.uk)'}
+
+def get(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r: return r.read()
+
+def clean(t): return re.sub(r'\s+', ' ', re.sub(r'[^\x20-\x7E£€’‘“”–—]', '', t)).strip()
+
+def say_price(p):
+    m = re.search(r'£(\d+)(?:\.(\d\d))?', p)
+    if not m: return ''
+    pounds, pence = int(m.group(1)), int(m.group(2) or 0)
+    return f"{pounds} pound{'s' if pounds != 1 else ''}" + (f" {pence}" if pence else '')
+
+def speakable(t):
+    t = re.sub(r'(\d+)\s?mAh\b', r'\1 milliamp hour', t, flags=re.I)
+    t = re.sub(r'(\d+(?:\.\d+)?)\s?W\b', r'\1 watt', t)
+    t = re.sub(r'(\d+)\s?mm\b', r'\1 millimetre', t); t = re.sub(r'(\d+)\s?cm\b', r'\1 centimetre', t)
+    t = re.sub(r'(\d+)\s?m\b', r'\1 metre', t)
+    t = re.sub(r'\bUSB[- ]?([AC])\b', r'U S B \1', t, flags=re.I); t = re.sub(r'\bUSB\b', 'U S B', t, flags=re.I)
+    t = re.sub(r'\b(\d+)-in-(\d+)\b', r'\1 in \2', t, flags=re.I)
+    t = re.sub(r'\bPD\b', 'P D', t); t = re.sub(r'\bLED\b', 'L E D', t); t = re.sub(r'\bRF\b', 'R F', t)
+    t = re.sub(r'\bFM\b', 'F M', t); t = re.sub(r'\bGaN\b', 'gan', t)
+    t = re.sub(r'\bQC\s?(\d)(?:\.0)?\b', r'Q C \1', t); t = t.replace('+', ' plus ')
+    t = t.replace('&', ' and ').replace('–', ',').replace('/', ' ')
+    return re.sub(r'\s+', ' ', t).strip()
+
+def voiceover(post, out):
+    import numpy as np, soundfile as sf
+    from kokoro_onnx import Kokoro
+    k = Kokoro(os.path.join(MODEL, 'kokoro.onnx'), os.path.join(MODEL, 'voices-v1.0.bin'))
+    v = None
+    for part in VOICE.split(','):
+        n, w = part.split(':'); s = k.get_voice_style(n) * float(w); v = s if v is None else v + s
+    name = speakable(clean(post['title']))
+    short = ' '.join(name.split()[:8])
+    cta = 'Shop now at gadgets galore dot co dot U K!'
+    price = say_price(post.get('price', ''))
+    tail = ([price + '.'] if price else []) + [cta]
+    a = sr = None
+    for speed, use in ((1.15, [name + '.'] + tail), (1.25, [name + '.'] + tail), (1.2, [short + '.'] + tail), (1.3, [short + '.'] + tail)):
+        chunks = []
+        for ln in use:
+            a, sr = k.create(ln, voice=v, speed=speed, lang='en-gb')
+            nz = np.nonzero(np.abs(a) > 0.003)[0]
+            a = a[nz[0]:nz[-1] + 1] if len(nz) else a
+            chunks += [a, np.zeros(int(sr * 0.14))]
+        a = np.concatenate(chunks)
+        if len(a) / sr <= 10.6: break
+    a = a / (np.abs(a).max() + 1e-6) * 0.9
+    sf.write(out, a, sr)
+    return ' '.join(use)
+
+def sig_of(post): return hashlib.md5((post['message'] + '|' + post['photo'] + '|' + SIG_TAG).encode()).hexdigest()
+
+def build(date, force=False):
+    post = json.loads(get(f'{FEED}?date={date}'))
+    if PREVIEW and not post.get('photo') and 'cdn.shopify.com' in post.get('image', ''):
+        # Preview only, before the shop sends the new fields: the daily post only ever picks in-stock products.
+        m = re.search(r', (£\d[\d,]*\.\d\d)\.', post.get('message', ''))
+        if m: post.update(photo=post['image'], price=m.group(1), in_stock=True)
+    if not post.get('photo') or post.get('in_stock') is not True or not post.get('price'):
+        print(date, 'skip (no in-stock product today, the picture post is used)'); return
+    sig = sig_of(post)
+    meta_path = os.path.join(SITE, f'{date}.json'); mp4 = os.path.join(SITE, f'{date}.mp4')
+    if not force and os.path.exists(meta_path) and json.load(open(meta_path)).get('sig') == sig and os.path.exists(mp4):
+        print(date, 'unchanged'); return
+    tmp = tempfile.mkdtemp()
+    photo = os.path.join(tmp, 'photo.jpg'); open(photo, 'wb').write(get(post['photo']))
+    json.dump(post, open(os.path.join(tmp, 'post.json'), 'w'))
+    silent = os.path.join(tmp, 'v.mp4'); vo = os.path.join(tmp, 'vo.wav'); bed = os.path.join(tmp, 'bed.wav')
+    subprocess.run([sys.executable, os.path.join(HERE, 'render.py'), os.path.join(tmp, 'post.json'), photo, silent], check=True)
+    said = voiceover(post, vo)
+    subprocess.run([sys.executable, os.path.join(HERE, 'music.py'), bed, '12'], check=True)
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', silent, '-i', bed, '-i', vo, '-filter_complex',
+        '[2:a]aresample=44100,adelay=600|600,volume=1.5,asplit=2[v1][v2];[1:a]volume=0.55[m];'
+        '[m][v1]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=300[md];'
+        '[md][v2]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]',
+        '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-t', '12', '-movflags', '+faststart', mp4], check=True)
+    meta = {'date': date, 'sig': sig, 'video': f'{BASE}/reels/{date}.mp4', 'title': post.get('title', ''),
+            'price': post.get('price', ''), 'link': post.get('link', ''), 'voiceover': said,
+            'built': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}
+    json.dump(meta, open(meta_path, 'w'), ensure_ascii=False, indent=1)
+    print(date, 'built', post['title'], '|', os.path.getsize(mp4) // 1024, 'KB')
+
+if __name__ == '__main__':
+    today = datetime.datetime.now(ZoneInfo('Europe/London')).date()
+    dates = [a for a in sys.argv[1:] if a[:2] == '20'] or [str(today), str(today + datetime.timedelta(days=1))]
+    for d in dates: build(d, force='--force' in sys.argv)
+    keep = {str(today + datetime.timedelta(days=x)) for x in range(-3, 8)}
+    for f in os.listdir(SITE):
+        if f[:10] not in keep: os.remove(os.path.join(SITE, f))
