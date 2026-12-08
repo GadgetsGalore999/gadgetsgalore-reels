@@ -109,16 +109,21 @@ def build(date, force=False):
             'built': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}
     json.dump(meta, open(meta_path, 'w'), ensure_ascii=False, indent=1)
     print(date, 'built', post['title'], '|', os.path.getsize(mp4) // 1024, 'KB')
+    return True
 
 if __name__ == '__main__':
     today = datetime.datetime.now(ZoneInfo('Europe/London')).date()
     dates = [a for a in sys.argv[1:] if a[:2] == '20'] or [str(today), str(today + datetime.timedelta(days=1))]
-    failed = []
+    failed, changed = [], False
     for d in dates:
-        try: build(d, force='--force' in sys.argv)
+        try: changed = bool(build(d, force='--force' in sys.argv)) or changed
         except Exception as e:   # one bad day never stops the others; that day simply posts the picture
             print(d, 'FAILED', type(e).__name__, e); failed.append(d)
     if failed and len(failed) == len(dates): sys.exit(1)
     keep = {str(today + datetime.timedelta(days=x)) for x in range(-3, 8)}
     for f in os.listdir(SITE):
-        if f[:10] not in keep: os.remove(os.path.join(SITE, f))
+        if f[:10] not in keep: os.remove(os.path.join(SITE, f)); changed = True
+    # Tell the workflow whether there's anything new to publish (no new video = no Pages deploy).
+    if os.environ.get('GITHUB_OUTPUT'):
+        open(os.environ['GITHUB_OUTPUT'], 'a').write(f"changed={'true' if changed else 'false'}\n")
+    print('changed' if changed else 'nothing new to publish')

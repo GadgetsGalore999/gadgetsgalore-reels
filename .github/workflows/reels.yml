@@ -2,8 +2,13 @@ name: Build daily Reels
 
 on:
   schedule:
+    # GitHub often starts scheduled runs hours late, so there are several runs a day. Each one only builds a video
+    # if today's or tomorrow's post has no matching video yet, and only publishes when something is new.
     - cron: '20 2 * * *'    # ~02:20 UK: build today + tomorrow
-    - cron: '50 9 * * *'    # ~09:50 UK: rebuild today if the post changed
+    - cron: '50 9 * * *'    # ~09:50 UK
+    - cron: '25 13 * * *'   # ~13:25 UK
+    - cron: '35 16 * * *'   # ~16:35 UK
+    - cron: '45 17 * * *'   # ~17:45 UK: last chance before Make posts at 19:30
   workflow_dispatch:
     inputs:
       dates:
@@ -65,6 +70,7 @@ jobs:
           done
 
       - name: Build videos
+        id: build
         run: python build.py ${{ github.event.inputs.dates }} ${{ github.event.inputs.preview == 'true' && '--force' || '' }}
 
       - name: Preview (saved to the 'preview' branch for checking, not published to Pages or social media)
@@ -75,7 +81,7 @@ jobs:
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview
 
       - name: Index page
-        if: github.event.inputs.preview != 'true'
+        if: github.event.inputs.preview != 'true' && (steps.build.outputs.changed == 'true' || github.event_name == 'workflow_dispatch')
         run: |
           python - <<'EOF'
           import os, json
@@ -85,13 +91,13 @@ jobs:
           touch site/.nojekyll
 
       - uses: actions/configure-pages@v5
-        if: github.event.inputs.preview != 'true'
+        if: github.event.inputs.preview != 'true' && (steps.build.outputs.changed == 'true' || github.event_name == 'workflow_dispatch')
       - uses: actions/upload-pages-artifact@v3
-        if: github.event.inputs.preview != 'true'
+        if: github.event.inputs.preview != 'true' && (steps.build.outputs.changed == 'true' || github.event_name == 'workflow_dispatch')
         with:
           path: site
       - id: deploy
-        if: github.event.inputs.preview != 'true'
+        if: github.event.inputs.preview != 'true' && (steps.build.outputs.changed == 'true' || github.event_name == 'workflow_dispatch')
         uses: actions/deploy-pages@v4
 
       - name: Monthly keep-alive (stops GitHub pausing the schedule)
