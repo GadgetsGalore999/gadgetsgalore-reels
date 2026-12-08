@@ -3,8 +3,8 @@
 from gadgets-galore.co.uk/shop/daily-post.json.
 
 Every word on screen and in the voiceover comes from that post's own data (product name and price)
-plus the shop's name, strapline and web address. Only in-stock products get a video; repair-guide
-and reading-guide days are skipped, so those days post the normal picture.
+plus the shop's name, strapline and web address. Only in-stock products get a video (every day features
+a product, Sundays and repair days included); if there's no video, the normal picture is posted.
 Output: site/reels/<date>.mp4 and site/reels/<date>.json
 """
 import json, os, re, subprocess, sys, hashlib, urllib.request, datetime, tempfile
