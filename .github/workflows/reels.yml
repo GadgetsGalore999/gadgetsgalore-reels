@@ -98,6 +98,21 @@ jobs:
           path: site
       - id: deploy
         if: github.event.inputs.preview != 'true' && (steps.build.outputs.changed == 'true' || github.event_name == 'workflow_dispatch')
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      # GitHub sometimes can't find the upload straight away ("No artifacts named github-pages"): wait and try again.
+      - name: Wait before retrying the deploy
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+      - id: deploy2
+        if: steps.deploy.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Wait before the last try
+        if: steps.deploy2.outcome == 'failure'
+        run: sleep 180
+      - id: deploy3
+        if: steps.deploy2.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       - name: Monthly keep-alive (stops GitHub pausing the schedule)
