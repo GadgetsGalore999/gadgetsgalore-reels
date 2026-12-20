@@ -60,7 +60,11 @@ def eats_product(bg):
     trapped = ~fg & l & r & u & d
     return trapped.sum() / fg.sum() > 0.03
 if bgmask.mean() < 0.08 or eats_product(bgmask):   # not a clean white studio shot: show it on a white rounded card instead
-    c = src.copy(); c.thumbnail((900, 900)); pad = 40
+    ys, xs = np.nonzero(~bgmask); c = src.copy()
+    if len(ys):   # trim the empty white margins so the product fills the card
+        m = int(max(ys.max() - ys.min(), xs.max() - xs.min()) * 0.06)
+        c = c.crop((max(0, xs.min() - m), max(0, ys.min() - m), min(src.width, xs.max() + m), min(src.height, ys.max() + m)))
+    c = c.resize((int(c.width * min(900 / c.width, 1100 / c.height)), int(c.height * min(900 / c.width, 1100 / c.height))), Image.LANCZOS); pad = 40
     card = Image.new('RGBA', (c.width + pad * 2, c.height + pad * 2), (0, 0, 0, 0))
     mk = Image.new('L', card.size, 0); ImageDraw.Draw(mk).rounded_rectangle((0, 0, card.width, card.height), 40, fill=255)
     base = Image.new('RGB', card.size, WHITE); base.paste(c, (pad, pad)); card.paste(base, (0, 0), mk)
