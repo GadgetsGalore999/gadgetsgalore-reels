@@ -121,9 +121,9 @@ if __name__ == '__main__':
         except Exception as e:   # one bad day never stops the others; that day simply posts the picture
             print(d, 'FAILED', type(e).__name__, e); failed.append(d)
     if failed and len(failed) == len(dates): sys.exit(1)
-    keep = {str(today + datetime.timedelta(days=x)) for x in range(-3, 8)} | {'custom'}
+    keep = {str(today + datetime.timedelta(days=x)) for x in range(-3, 8)}
     for f in os.listdir(SITE):
-        if f[:10] not in keep: os.remove(os.path.join(SITE, f)); changed = True
+        if f[:10] not in keep and not f.startswith('custom'): os.remove(os.path.join(SITE, f)); changed = True
     # Tell the workflow whether there's anything new to publish (no new video = no Pages deploy).
     if os.environ.get('GITHUB_OUTPUT'):
         open(os.environ['GITHUB_OUTPUT'], 'a').write(f"changed={'true' if changed else 'false'}\n")
