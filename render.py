@@ -50,12 +50,22 @@ lab, _ = ndimage.label(white)
 edge = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
 bgmask = np.isin(lab, list(edge))
 alpha = Image.fromarray(((~bgmask) * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(1.6))
-if bgmask.mean() < 0.08:   # not a white studio shot: show it on a white rounded card instead
+def eats_product(bg):
+    # Products with white parts touching their own edge (e.g. a Union Jack towel): the cut-out would bite the white
+    # stripes away. Spot it as "background" that has the product on all four sides (left, right, above and below).
+    fg = ~bg[::2, ::2]
+    if fg.sum() < 500: return False
+    l = np.maximum.accumulate(fg, axis=1); r = np.maximum.accumulate(fg[:, ::-1], axis=1)[:, ::-1]
+    u = np.maximum.accumulate(fg, axis=0); d = np.maximum.accumulate(fg[::-1], axis=0)[::-1]
+    trapped = ~fg & l & r & u & d
+    return trapped.sum() / fg.sum() > 0.03
+if bgmask.mean() < 0.08 or eats_product(bgmask):   # not a clean white studio shot: show it on a white rounded card instead
     c = src.copy(); c.thumbnail((900, 900)); pad = 40
     card = Image.new('RGBA', (c.width + pad * 2, c.height + pad * 2), (0, 0, 0, 0))
     mk = Image.new('L', card.size, 0); ImageDraw.Draw(mk).rounded_rectangle((0, 0, card.width, card.height), 40, fill=255)
     base = Image.new('RGB', card.size, WHITE); base.paste(c, (pad, pad)); card.paste(base, (0, 0), mk)
     src = card.convert('RGB'); alpha = mk
+print('  photo:', 'white card' if alpha is not None and src.mode == 'RGB' and getattr(alpha, 'size', None) == src.size and bgmask.mean() < 0.08 or eats_product(bgmask) else 'cut-out')
 prod = src.convert('RGBA'); prod.putalpha(alpha)
 prod = prod.crop(prod.getbbox())
 
