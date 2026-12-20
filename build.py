@@ -81,7 +81,8 @@ def voiceover(post, out):
 def sig_of(post): return hashlib.md5((post['message'] + '|' + post['photo'] + '|' + SIG_TAG).encode()).hexdigest()
 
 def build(date, force=False):
-    post = json.loads(get(f'{FEED}?date={date}'))
+    # A one-off video for a chosen product (preview runs only): the post comes from the CUSTOM_POST setting, not the feed.
+    post = json.loads(os.environ['CUSTOM_POST']) if date.startswith('custom') else json.loads(get(f'{FEED}?date={date}'))
     if PREVIEW and not post.get('photo') and 'cdn.shopify.com' in post.get('image', ''):
         # Preview only, before the shop sends the new fields: the daily post only ever picks in-stock products.
         m = re.search(r', (£\d[\d,]*\.\d\d)\.', post.get('message', ''))
@@ -113,14 +114,14 @@ def build(date, force=False):
 
 if __name__ == '__main__':
     today = datetime.datetime.now(ZoneInfo('Europe/London')).date()
-    dates = [a for a in sys.argv[1:] if a[:2] == '20'] or [str(today), str(today + datetime.timedelta(days=1))]
+    dates = [a for a in sys.argv[1:] if a[:2] == '20' or a.startswith('custom')] or [str(today), str(today + datetime.timedelta(days=1))]
     failed, changed = [], False
     for d in dates:
         try: changed = bool(build(d, force='--force' in sys.argv)) or changed
         except Exception as e:   # one bad day never stops the others; that day simply posts the picture
             print(d, 'FAILED', type(e).__name__, e); failed.append(d)
     if failed and len(failed) == len(dates): sys.exit(1)
-    keep = {str(today + datetime.timedelta(days=x)) for x in range(-3, 8)}
+    keep = {str(today + datetime.timedelta(days=x)) for x in range(-3, 8)} | {'custom'}
     for f in os.listdir(SITE):
         if f[:10] not in keep: os.remove(os.path.join(SITE, f)); changed = True
     # Tell the workflow whether there's anything new to publish (no new video = no Pages deploy).

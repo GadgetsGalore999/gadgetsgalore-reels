@@ -19,6 +19,10 @@ on:
         description: 'Preview only: build the videos as a download, do not publish them'
         type: boolean
         default: false
+      custom_post:
+        description: 'One-off video for a chosen product (preview only): the post as JSON, with dates set to custom'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -71,6 +75,8 @@ jobs:
 
       - name: Build videos
         id: build
+        env:
+          CUSTOM_POST: ${{ github.event.inputs.custom_post }}
         run: python build.py ${{ github.event.inputs.dates }} ${{ github.event.inputs.preview == 'true' && '--force' || '' }}
 
       - name: Preview (saved to the 'preview' branch for checking, not published to Pages or social media)
