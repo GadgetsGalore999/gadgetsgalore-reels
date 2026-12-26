@@ -78,7 +78,8 @@ def voiceover(post, out):
     sf.write(out, a, sr)
     return ' '.join(use)
 
-def sig_of(post): return hashlib.md5((post['message'] + '|' + post['photo'] + '|' + SIG_TAG).encode()).hexdigest()
+# The ?src=... tracking tag on the post's link is left out, so tagging links never forces a new video (the worker does the same).
+def sig_of(post): return hashlib.md5((re.sub(r'\?src=[a-z0-9-]+', '', post['message']) + '|' + post['photo'] + '|' + SIG_TAG).encode()).hexdigest()
 
 def build(date, force=False):
     # A one-off video for a chosen product (preview runs only): the post comes from the CUSTOM_POST setting, not the feed.
