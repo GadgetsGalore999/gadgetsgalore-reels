@@ -7,7 +7,7 @@ plus the shop's name, strapline and web address. Only in-stock products get a vi
 a product, Sundays and repair days included); if there's no video, the normal picture is posted.
 Output: site/reels/<date>.mp4 and site/reels/<date>.json
 """
-import json, os, re, subprocess, sys, hashlib, urllib.request, datetime, tempfile
+import json, os, re, subprocess, sys, hashlib, html, urllib.request, datetime, tempfile
 from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -18,6 +18,8 @@ MODEL = os.environ.get('KOKORO_DIR', os.path.join(HERE, 'model'))
 VOICE = 'bf_emma:0.5,af_heart:0.5'
 SIG_TAG = 'gg-reel1'   # the shop's worker uses the same tag when it checks a video matches the day's post
 PREVIEW = '--force' in sys.argv
+# Bump when the video's look changes, so today's and tomorrow's videos are rebuilt in the new style.
+STYLE = '2'
 UA = {'User-Agent': 'Mozilla/5.0 (compatible; GadgetsGaloreReels/1.0; +https://gadgets-galore.co.uk)', 'Accept': 'image/jpeg,image/*,application/json;q=0.9,*/*;q=0.5'}
 
 def get(url, tries=6):
@@ -92,11 +94,26 @@ def build(date, force=False):
         print(date, 'skip (no in-stock product today, the picture post is used)'); return
     sig = sig_of(post)
     meta_path = os.path.join(SITE, f'{date}.json'); mp4 = os.path.join(SITE, f'{date}.mp4')
-    if not force and os.path.exists(meta_path) and json.load(open(meta_path)).get('sig') == sig and os.path.exists(mp4):
+    if not force and os.path.exists(meta_path) and json.load(open(meta_path)).get('sig') == sig and json.load(open(meta_path)).get('style') == STYLE and os.path.exists(mp4):
         print(date, 'unchanged'); return
     tmp = tempfile.mkdtemp()
     photo = os.path.join(tmp, 'photo.jpg'); open(photo, 'wb').write(get(post['photo']))
-    json.dump(post, open(os.path.join(tmp, 'post.json'), 'w'))
+    # Extra photos: the product's own gallery on its shop page (data-big="..."), up to 2 besides the main photo.
+    extras = []
+    try:
+        page = get(post['link'].split('?')[0]).decode('utf-8', 'replace')
+        seen = {post['photo'].split('?')[0]}
+        for u in re.findall(r'data-big="([^"]+)"', page):
+            u = html.unescape(u)
+            if u.split('?')[0] in seen or not u.startswith('https://'): continue
+            seen.add(u.split('?')[0]); f = os.path.join(tmp, f'extra{len(extras) + 1}.jpg'); open(f, 'wb').write(get(u)); extras.append(f)
+            if len(extras) == 2: break
+    except Exception as e: print('  no extra photos:', type(e).__name__, e)
+    # Test two openings on alternate days: 'hook' (price + the post's own first line straight away) or 'classic' (logo first).
+    variant = 'hook' if date.startswith('custom') or datetime.date.fromisoformat(date).toordinal() % 2 == 0 else 'classic'
+    first = clean(re.sub(r'^Ad \|\s*', '', post.get('message', '').split('\n')[0]))
+    post2 = dict(post, _extras=extras, _variant=variant, _hook=first if 3 <= len(first) <= 40 else '')
+    json.dump(post2, open(os.path.join(tmp, 'post.json'), 'w'))
     silent = os.path.join(tmp, 'v.mp4'); vo = os.path.join(tmp, 'vo.wav'); bed = os.path.join(tmp, 'bed.wav')
     subprocess.run([sys.executable, os.path.join(HERE, 'render.py'), os.path.join(tmp, 'post.json'), photo, silent], check=True)
     said = voiceover(post, vo)
@@ -107,7 +124,7 @@ def build(date, force=False):
         '[md][v2]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]',
         '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-t', '12', '-movflags', '+faststart', mp4], check=True)
     meta = {'date': date, 'sig': sig, 'video': f'{BASE}/reels/{date}.mp4', 'title': post.get('title', ''),
-            'price': post.get('price', ''), 'link': post.get('link', ''), 'voiceover': said,
+            'price': post.get('price', ''), 'link': post.get('link', ''), 'voiceover': said, 'style': STYLE, 'variant': variant, 'photos': 1 + len(extras),
             'built': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}
     json.dump(meta, open(meta_path, 'w'), ensure_ascii=False, indent=1)
     print(date, 'built', post['title'], '|', os.path.getsize(mp4) // 1024, 'KB')
