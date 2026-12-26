@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Gadgets Galore 12s 1080x1920 Reel.
 Every word on screen comes from the post data (product name, price) plus the shop's own
-name, strapline and web address. Nothing else: no claims about delivery, stock, discounts or quality.
+name, strapline and web address, the post's own first line (e.g. "Trending now") and "Tap the link in the comments or our bio". Nothing else: no claims about delivery, stock, discounts or quality.
 Usage: render.py post.json photo out.mp4 [theme]
 """
 import json, sys, re, os, subprocess, tempfile, math, random
@@ -39,6 +39,9 @@ def pick_theme(p):
     if re.search(r'smart|wi-?fi|alexa|google home|home assistant|\bbulb\b|doorbell|\bcamera\b|tracker|find my|airtag|smart ?tag|faraday|signal blocker|key shield|rfid', t): return 'smarthome'
     return 'tech'
 theme = sys.argv[4] if len(sys.argv) > 4 else pick_theme(post)
+VARIANT = post.get('_variant', 'classic')   # 'hook' = price and the post's first line from the very start
+HOOK = clean(post.get('_hook', ''))
+EXTRAS = [x for x in post.get('_extras', []) if os.path.exists(x)]
 rng = random.Random(11)
 
 # ---------- cut the product out of its white background ----------
@@ -260,6 +263,24 @@ def cta_bar():
     return b
 CTA = cta_bar()
 
+def chip(txt):   # the post's own first line ("Trending now", "Sunday pick"...) as a white pill
+    f = font('Black', 52); d0 = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
+    while d0.textlength(txt.upper(), font=f) > W - 200: f = font('Black', f.size - 2)
+    tw = int(d0.textlength(txt.upper(), font=f)); c = Image.new('RGBA', (tw + 80, 96), (0, 0, 0, 0)); d = ImageDraw.Draw(c)
+    d.rounded_rectangle((0, 0, c.width - 1, c.height - 1), 48, fill=WHITE + (255,)); d.text((c.width / 2, 49), txt.upper(), font=f, fill=RED, anchor='mm'); return c
+HOOKC = chip(HOOK) if HOOK and VARIANT == 'hook' else None
+
+def card(path):   # an extra gallery photo, shown as it is on a white rounded card
+    im_ = Image.open(path).convert('RGB'); im_.thumbnail((860, 980), Image.LANCZOS)
+    c = Image.new('RGBA', (im_.width + 60, im_.height + 60), (0, 0, 0, 0)); m_ = Image.new('L', c.size, 0)
+    ImageDraw.Draw(m_).rounded_rectangle((0, 0, c.width - 1, c.height - 1), 34, fill=255)
+    w_ = Image.new('RGBA', c.size, WHITE + (255,)); w_.putalpha(m_); w_.paste(im_, (30, 30)); return w_
+CARDS = []
+for x in EXTRAS:
+    try: CARDS.append(card(x))
+    except Exception: pass
+ENDL = text_layer('Tap the link in the comments or our bio', font('SemiBold', 38), WHITE)
+
 # product sizing + reflection + glow
 TH = 900
 pr = prod.resize((int(prod.width * TH / prod.height), TH), Image.LANCZOS)
@@ -289,7 +310,7 @@ for i in range(N):
     im = bgc.copy(); im.alpha_composite(Image.new('RGBA', (W, H), (0, 0, 0, 60)))
     theme_motion(im, t)
     if t < 6.5:
-        ta = ease((t - .3) / .9); s = .84 + .12 * ease(t / 6.5) + .04 * (1 - ta)
+        ta = ease(t / .4) if VARIANT == 'hook' else ease((t - .3) / .9); s = .84 + .12 * ease(t / 6.5) + .04 * (1 - ta)
         ps = pr.resize((int(pr.width * s), int(pr.height * s)), Image.LANCZOS)
         if 2.2 < t < 3.6: ps = sweep(ps, (t - 2.2) / 1.4)
         cx = W // 2; py = 470 + int(60 * (1 - ta)) + (TH - pr.height) // 2
@@ -299,19 +320,30 @@ for i in range(N):
         paste_a(im, ps, (cx - ps.width // 2, py), ta)
         draw_particles(im, t)
         paste_a(im, LOGO, ((W - LOGO.width) // 2, 70), ease(t / .5))
-        paste_a(im, STRAPL, ((W - STRAPL.width) // 2, 70 + LOGO.height + 14), ease((t - .3) / .5))
+        if HOOKC: paste_a(im, HOOKC, ((W - HOOKC.width) // 2, 70 + LOGO.height + 20), ease(t / .3))
+        else: paste_a(im, STRAPL, ((W - STRAPL.width) // 2, 70 + LOGO.height + 14), ease((t - .3) / .5))
         paste_a(im, AD, (40, 40), 1)
         if BADGE:
-            bs = back((t - 1.6) / .5)
+            bs = back((t - (0.15 if VARIANT == 'hook' else 1.6)) / .5)
             if bs > 0:
                 b2 = BADGE.resize((max(1, int(BADGE.width * bs)), max(1, int(BADGE.height * bs))))
                 paste_a(im, b2, (840 - b2.width // 2, 1220 - b2.height // 2), min(1, bs))
         ty2 = 1470
         for k, r in enumerate(title_rows):
-            a_ = ease((t - 2.4 - k * .12) / .5)
+            a_ = ease((t - (0.7 if VARIANT == 'hook' else 2.4) - k * .12) / .5)
             pill = Image.new('RGBA', (r.width + 50, r.height + 6), (0, 0, 0, 0)); ImageDraw.Draw(pill).rounded_rectangle((0, 0, pill.width, pill.height), 18, fill=(0, 0, 0, 165))
             paste_a(im, pill, ((W - pill.width) // 2, ty2 - 3), a_); paste_a(im, r, ((W - r.width) // 2, ty2), a_); ty2 += r.height + 10
-        ca = ease((t - 3.2) / .5); paste_a(im, CTA, ((W - CTA.width) // 2, H - 220 + int(60 * (1 - ca))), ca)
+        ca = ease((t - (1.4 if VARIANT == 'hook' else 3.2)) / .5); paste_a(im, CTA, ((W - CTA.width) // 2, H - 220 + int(60 * (1 - ca))), ca)
+    elif t < 9.5 and CARDS:
+        k = min(len(CARDS) - 1, int((t - 6.5) / (3.0 / len(CARDS)))); t0 = 6.5 + k * 3.0 / len(CARDS); u = (t - t0) / (3.0 / len(CARDS))
+        c = CARDS[k]; z = .94 + .06 * u; cz = c.resize((int(c.width * z), int(c.height * z)), Image.LANCZOS)
+        draw_particles(im, t)
+        if k: pc = CARDS[k - 1]; paste_a(im, pc, ((W - pc.width) // 2, 330 + (1100 - pc.height) // 2), 1 - ease((t - t0) / .35))
+        paste_a(im, cz, ((W - cz.width) // 2, 330 + (1100 - cz.height) // 2), ease((t - t0) / .35))
+        paste_a(im, AD, (40, 40), 1)
+        if BADGE: paste_a(im, BADGE, (W - BADGE.width - 30, 60), 1 if k else ease((t - 6.8) / .4))
+        paste_a(im, CTA, ((W - CTA.width) // 2, H - 220), 1)
+        if t > 9.1: im.alpha_composite(Image.new('RGBA', (W, H), (0, 0, 0, int(255 * ease((t - 9.1) / .4)))))
     elif t < 9.5:
         u = (t - 6.5) / 3.0
         zoom = 1.6 if pr.width < 800 else 1.35; ps = pr.resize((int(pr.width * zoom), int(pr.height * zoom)), Image.LANCZOS)
@@ -336,10 +368,11 @@ for i in range(N):
                 b2 = BADGE.resize((max(1, int(BADGE.width * bs)), max(1, int(BADGE.height * bs)))); paste_a(im, b2, ((W - b2.width) // 2, 950 - b2.height // 2), min(1, bs))
         ty2 = 1160
         for r in title_rows: paste_a(im, r, ((W - r.width) // 2, ty2), ease((t - 10.2) / .5)); ty2 += r.height + 6
-        paste_a(im, CTA, ((W - CTA.width) // 2, max(ty2 + 40, 1440)), ease((t - 10.5) / .5))
+        cy = max(ty2 + 40, 1440); paste_a(im, CTA, ((W - CTA.width) // 2, cy), ease((t - 10.5) / .5))
+        paste_a(im, ENDL, ((W - ENDL.width) // 2, cy + CTA.height + 30), ease((t - 10.9) / .5))
     im.convert('RGB').save(f'{frames}/f{i:04d}.png', compress_level=1)
 
 subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(FPS), '-i', f'{frames}/f%04d.png',
                 '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
                 '-preset', 'medium', '-crf', '23', '-maxrate', '2800k', '-bufsize', '5600k', '-g', '60', '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart', out], check=True)
-print('ok', theme, '|', title, '|', price)
+print('ok', theme, VARIANT, len(CARDS), 'extra photos |', title, '|', price)
