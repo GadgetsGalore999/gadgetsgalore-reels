@@ -275,9 +275,14 @@ def card(path):   # an extra gallery photo, shown as it is on a white rounded ca
     c = Image.new('RGBA', (im_.width + 60, im_.height + 60), (0, 0, 0, 0)); m_ = Image.new('L', c.size, 0)
     ImageDraw.Draw(m_).rounded_rectangle((0, 0, c.width - 1, c.height - 1), 34, fill=255)
     w_ = Image.new('RGBA', c.size, WHITE + (255,)); w_.putalpha(m_); w_.paste(im_, (30, 30)); return w_
+def plain_shot(path):   # only product photos on a plain white background: skips badges, logos and other graphics with words in them
+    g = np.asarray(Image.open(path).convert('RGB').resize((200, 200))).astype(np.int16); m = 10
+    border = np.concatenate([g[:m].reshape(-1, 3), g[-m:].reshape(-1, 3), g[:, :m].reshape(-1, 3), g[:, -m:].reshape(-1, 3)])
+    return ((border.min(axis=1) > 225) & (np.ptp(border, axis=1) < 20)).mean() > 0.6
 CARDS = []
 for x in EXTRAS:
-    try: CARDS.append(card(x))
+    try:
+        if plain_shot(x): CARDS.append(card(x))
     except Exception: pass
 ENDL = text_layer('Tap the link in the comments or our bio', font('SemiBold', 38), WHITE)
 
